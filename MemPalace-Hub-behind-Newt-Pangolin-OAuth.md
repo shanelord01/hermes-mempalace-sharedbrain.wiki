@@ -1,13 +1,12 @@
 # Running a MemPalace shared-brain hub behind Newt/Pangolin, with real OAuth in front of it
 
-This page documents how the MemPalace **shared-brain hub** that this plugin talks to is
-actually hosted: privately (no open inbound ports), reached over a
+This page documents how the MemPalace shared-brain hub that this plugin talks to is actually
+hosted: privately (no open inbound ports), reached over a
 [Pangolin](https://github.com/fosrl/pangolin) tunnel, and protected by a real OAuth 2.1
-authorization flow backed by [Pocket ID](https://pocket-id.org/) - even though the hub itself
-only understands a single static bearer token.
+authorization flow backed by [Pocket ID](https://pocket-id.org/), even though the hub itself only
+understands a single static bearer token.
 
-It's written to be reproducible with generic container names and example domains. Swap in your
-own hostnames, ports, and secrets; nothing here is specific to any one deployment.
+Container names, ports, and domains below are generic examples. Swap in your own.
 
 **Who this is for:** anyone who wants to expose a self-hosted MCP server to the public internet
 (or to devices off their LAN) with proper per-client OAuth login instead of a shared static
@@ -50,7 +49,7 @@ resources and tunnels relate.
 Two hosts: a small public-facing VPS running the Pangolin stack, and a private host (a home
 server, NAS, homelab box - anything with Docker, on a LAN with no port-forwarding needed) running
 everything else. They're connected only by an outbound WireGuard tunnel that the private host
-initiates; the private host never accepts an inbound connection from the internet.
+initiates. The private host never accepts an inbound connection from the internet.
 
 ```mermaid
 flowchart LR
@@ -85,23 +84,23 @@ flowchart LR
 Request flow, end to end:
 
 1. The MCP client sends `HTTPS` to your public domain's `/mcp` endpoint.
-2. **Traefik**, on the Pangolin host, terminates TLS and routes the request into the
-   WireGuard tunnel via **Gerbil**.
-3. **Newt**, running on the private host, is the other end of that tunnel - it forwards the
+2. Traefik, on the Pangolin host, terminates TLS and routes the request into the WireGuard
+   tunnel via Gerbil.
+3. Newt, running on the private host, is the other end of that tunnel and forwards the
    request to whatever local port you told Pangolin about (here, `127.0.0.1:8090`). Newt only
-   ever makes an *outbound* connection to Pangolin; the private host's firewall stays fully
+   ever makes an *outbound* connection to Pangolin. The private host's firewall stays fully
    closed to inbound traffic.
-4. **mcp-oauth-proxy** receives the request. If the caller doesn't have a valid session yet, it
+4. mcp-oauth-proxy receives the request. If the caller doesn't have a valid session yet, it
    runs a standard OAuth 2.1 authorization-code flow (with dynamic client registration and PKCE,
-   per the MCP auth spec) and redirects the browser to **Pocket ID** to actually authenticate the
-   user (passkey login). Once Pocket ID confirms identity, the proxy issues its own access token
-   back to the client and - from then on - treats the request as authorized.
-5. Authorized requests are forwarded to the **Caddy token-injector**, whose only job is to
+   per the MCP auth spec) and redirects the browser to Pocket ID to authenticate the user
+   (passkey login). Once Pocket ID confirms identity, the proxy issues its own access token back
+   to the client and treats the request as authorized from then on.
+5. Authorized requests are forwarded to the Caddy token-injector, whose only job is to
    overwrite the `Authorization` header with the backend's real static bearer token before
    passing the request on. This is the piece that lets a token-only backend sit behind a full
    OAuth proxy without any code changes to the backend itself.
-6. The **MemPalace hub** receives a normal, correctly-authenticated request and answers it,
-   backed by **Qdrant** for vector search.
+6. The MemPalace hub receives a normal, correctly-authenticated request and answers it, backed
+   by Qdrant for vector search.
 
 Because steps 4–6 all happen over `127.0.0.1`, nothing on the private host is reachable except
 through the tunnel - even on the LAN, another machine can't reach the hub directly.
@@ -116,10 +115,10 @@ Gerbil on a small VPS with a public IP and a domain pointed at it. Add Pocket ID
 a separate concern from what we're doing below - you just need a running Pocket ID instance and
 admin access to it).
 
-In Pocket ID, create a new **OIDC client** for the OAuth proxy:
+In Pocket ID, create a new OIDC client for the OAuth proxy:
 
 - Redirect URI: `https://<your-mcp-domain>/callback` (the callback path `mcp-oauth-proxy` uses)
-- Note the generated **Client ID** and **Client Secret** - you'll need them below.
+- Note the generated Client ID and Client Secret. You'll need them below.
 - Make sure the client is allowed the `offline_access` scope (see the gotcha below - this is the
   one setting that's easy to miss and causes sessions to silently die about an hour in).
 
@@ -216,9 +215,9 @@ to run your own IdP - Pocket ID is just the self-hosted option used here.
 
 Install Newt on the same private host (a Docker container is simplest - Unraid users can install
 it straight from Community Applications using the
-[official template](https://github.com/fosrl/newt); everyone else can run the
-`fosrl/newt` image directly). In the Pangolin dashboard, create a new **Site**, which gives you a
-`NEWT_ID` and `NEWT_SECRET` pair - feed those plus your Pangolin instance's URL into Newt:
+[official template](https://github.com/fosrl/newt), or everyone else can run the
+`fosrl/newt` image directly. In the Pangolin dashboard, create a new Site, which gives you a
+`NEWT_ID` and `NEWT_SECRET` pair. Feed those plus your Pangolin instance's URL into Newt:
 
 ```yaml
   newt:
@@ -236,10 +235,10 @@ endpoint. No port forwarding, no firewall changes, on the private host's router.
 
 ### 4. Public host: the Pangolin Resource
 
-In the Pangolin dashboard, under the Site you just created with Newt, add a **Resource**:
-public domain/subdomain (e.g. `mcp.example.com`), pointing at target `127.0.0.1:8090` on that
-Site (the `mcp-oauth-proxy` port from step 2). Pangolin + Traefik handle TLS and routing from
-there - the resource is now live at `https://mcp.example.com`.
+In the Pangolin dashboard, under the Site you just created with Newt, add a Resource: a public
+domain/subdomain (e.g. `mcp.example.com`), pointing at target `127.0.0.1:8090` on that Site (the
+`mcp-oauth-proxy` port from step 2). Pangolin and Traefik handle TLS and routing from there. The
+resource is now live at `https://mcp.example.com`.
 
 ### 5. Point an MCP client at it
 
@@ -249,7 +248,7 @@ For Claude Code:
 claude mcp add --transport http --scope user <name> https://mcp.example.com/mcp
 ```
 
-Deliberately **no `--header` flag**. If you pre-configure a static `Authorization` header on the
+Deliberately no `--header` flag. If you pre-configure a static `Authorization` header on the
 client, it bypasses the OAuth negotiation entirely and `mcp-oauth-proxy` never gets a chance to
 run the login flow. Instead, run `/mcp` inside Claude Code, select the server, and choose
 **Authenticate** - this opens a browser, redirects through Pocket ID for a passkey login, and on
@@ -268,8 +267,8 @@ success the client stores a refreshable OAuth token for that server.
   **`AccessTokenDurationMinutes`** setting (default 60, max configurable up to 365 days) - raise
   it directly on the client rather than relying on refresh alone.
 - **Why there's a Caddy "token-injector" container at all**, instead of pointing
-  `mcp-oauth-proxy` straight at the hub: `mcp-oauth-proxy`'s job is proving *who* the caller is;
-  it doesn't know or care what auth scheme the backend wants. MemPalace's hub only accepts one
+  `mcp-oauth-proxy` straight at the hub: `mcp-oauth-proxy`'s job is proving *who* the caller is,
+  not what auth scheme the backend wants. MemPalace's hub only accepts one
   static bearer token, full stop. The one-line Caddy reverse proxy is the adapter between "I just
   proved you're a legitimate, authenticated caller" and "here's the one secret this particular
   backend understands." Swap in a different backend and you'd only ever need to change this one
