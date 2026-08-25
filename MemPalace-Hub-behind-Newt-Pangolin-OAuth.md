@@ -296,6 +296,10 @@ docker run --rm -e MCP_RESOURCE_URL=https://mcp.example.com/mcp \
 A successful validate also logs that it loaded the JWK cache from your JWKS URL, which confirms
 the issuer is reachable.
 
+With `admin off`, `caddy reload` is unavailable. Restart the container to apply Caddyfile
+changes. The Pangolin health check takes the target out of service for about a minute while it
+restarts.
+
 ### 6. Private host: Newt
 
 Create a Site in the Pangolin dashboard. It gives you a `NEWT_ID` and `NEWT_SECRET`. Run Newt
@@ -360,43 +364,6 @@ connector.
 
 After the first login the client appears under OIDC clients in Pocket ID, and the consent screen
 lists the `mempalace:use` permission.
-
-## Gotchas
-
-- **Health check.** A Pangolin target has separate address fields for traffic and for the health
-  probe. If the probe path returns 401, the target is marked unhealthy and all traffic stops.
-  Keep `/health` outside the auth block and update the probe fields with the target's.
-- **Audience.** Pocket ID puts the requested `resource` into `aud`, with trailing slashes
-  trimmed. If the client sends no `resource`, `aud` is the client id and the audience check
-  fails. If the resource is not a registered API, the grant fails with `invalid_target`.
-- **Scope.** Clients request whatever `scopes_supported` lists. If that name is not a permission
-  on the API with CIMD access ticked, Pocket ID drops it from the grant without an error and the
-  consent screen lists nothing. `MCP_SCOPE` and the permission key must be identical.
-- **404, not 401.** Clients probe `/.well-known/oauth-authorization-server`, `/register`,
-  `/authorize` and `/token` on the MCP host. A 401 on any of them makes the client treat the MCP
-  host as an authorization server and fail at registration. The `@not_mcp` block returns 404.
-- **Pocket ID reachability.** Claude Desktop, mobile and claude.ai run discovery and the token
-  exchange from Anthropic's servers. If those are blocked from the Pocket ID hostname, the
-  connector fails while Claude Code works, and Pocket ID logs nothing because the request never
-  arrives. Anthropic uses different address ranges for MCP traffic and for OAuth, so allow by
-  path (step 1) rather than by IP.
-- **Session id.** MemPalace issues no `Mcp-Session-Id`. The claude.ai connector's "refresh
-  tools" action requires one and does not send a request without it. The `@noSession` block in
-  the Caddyfile adds one to the initialize response.
-- **CIMD client entries.** The `Claude` and `Claude Code` entries under OIDC clients are the CIMD
-  identities. Deleting one deletes its refresh tokens and consents, and every device on that
-  client gets `invalid_grant` at its next refresh.
-- **`order jwtauth before basicauth`** is required in the global options block.
-- **`admin off`** disables `caddy reload`. Restart the container to apply config changes, and
-  expect the Pangolin health check to take the target out of service for about a minute.
-- **`sub` claim.** caddy-jwt reads the user id from `sub` and rejects tokens where it is empty.
-  Pocket ID sets it. For another IdP, set `user_claims`.
-- **Pocket ID API.** `PUT /api/application-configuration` replaces the whole configuration.
-  Read `GET /api/application-configuration/all`, change the key, send everything back. The API
-  key goes in `X-API-KEY`. The OpenAPI spec is at https://pocket-id.org/swagger.yaml.
-- **Binding.** Everything on the private host binds to `127.0.0.1`. The tunnel is the only way
-  in.
-- **Secrets.** Keep the token in `.env` via `env_file:`, not in the compose file.
 
 ## Reading the logs
 
