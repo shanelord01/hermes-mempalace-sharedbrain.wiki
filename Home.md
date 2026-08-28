@@ -4,7 +4,7 @@ This plugin connects a Hermes agent to a MemPalace shared-brain hub over HTTP/MC
 hub is covered here:
 
 - [Running a MemPalace hub behind Newt/Pangolin with Pocket ID OAuth](MemPalace-Hub-behind-Newt-Pangolin-OAuth):
-  MemPalace + Qdrant on a private host with no open inbound ports, reached through
+  A step-by-step walkthrough, with a check after each stage. MemPalace + Qdrant on a private host with no open inbound ports, reached through
   [Newt/Pangolin](https://docs.pangolin.net), with [Pocket ID](https://pocket-id.org) as the
   OAuth 2.1 authorization server (Client ID Metadata Documents, no client registration) and a
   [caddy-jwt](https://github.com/ggicci/caddy-jwt) container verifying tokens in front of the
