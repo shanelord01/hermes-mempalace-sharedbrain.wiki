@@ -223,9 +223,13 @@ walkthrough.
 
 ```bash
 mkdir -p ~/mempalace-hub/jwt-proxy
-mkdir -p ~/mempalace-hub/data/qdrant ~/mempalace-hub/data/mempalace
+mkdir -p ~/mempalace-hub/data/qdrant ~/mempalace-hub/data/mempalace ~/mempalace-hub/data/mempalace-home
+sudo chown -R 1000:1000 ~/mempalace-hub/data/mempalace ~/mempalace-hub/data/mempalace-home
 cd ~/mempalace-hub
 ```
+
+The MemPalace container runs as user id 1000, so it needs to own its two folders. Without the
+`chown` it cannot write its palace.
 
 By the end of stage 6 the folder looks like this:
 
@@ -234,7 +238,8 @@ mempalace-hub/
 ├── .env                  # the one secret
 ├── docker-compose.yml    # the three services
 ├── data/                 # your memories live here, back this up
-│   ├── mempalace/
+│   ├── mempalace/        # the palace: drawers index, knowledge graph, event log
+│   ├── mempalace-home/   # the hub's home folder: caches and anything else it writes
 │   └── qdrant/
 └── jwt-proxy/
     ├── Dockerfile        # builds Caddy with the JWT plugin
@@ -387,10 +392,12 @@ services:
     restart: unless-stopped
     depends_on:
       - qdrant
-    command: ["serve", "--host", "0.0.0.0", "--port", "8765", "--backend", "qdrant"]
+    command: ["serve", "--palace", "/data/.mempalace/palace", "--host", "0.0.0.0", "--port", "8765", "--backend", "qdrant"]
     volumes:
+      - ./data/mempalace-home:/data
       - ./data/mempalace:/data/.mempalace
     environment:
+      MEMPALACE_CONFIG_DIR: /data/.mempalace
       MEMPALACE_QDRANT_URL: http://qdrant:6333
     env_file:
       - .env   # MEMPALACE_MCP_HTTP_TOKEN
@@ -423,6 +430,14 @@ nothing else needs installing.
 
 Both published ports are bound to `127.0.0.1`, so neither is reachable from your LAN or the
 internet. Only Newt, running on the same host, talks to them.
+
+The three MemPalace settings keep the palace in one fixed place. `--palace` names the palace
+folder, `MEMPALACE_CONFIG_DIR` puts the hub's configuration and write log beside it, and the
+`/data` mount covers the rest of the container's home folder. The image declares `/data` as a
+volume, so without that mount anything the hub writes there lands in an anonymous Docker volume
+instead of your `data/` folder. Keep all three when you edit the file. The Qdrant collections
+are named after the palace path, so the hub finds its drawers only while `--palace` stays the
+same.
 
 **Check it worked.** Compose can read the file and has filled in the variables:
 
@@ -490,6 +505,13 @@ curl -si http://127.0.0.1:8092/mcp | head -3
 ```
 
 That 401 is a success, not a fault. It is how every client discovers the login.
+
+The hub is using the palace folder you mounted:
+
+```bash
+docker compose logs mempalace | grep -m1 "palace   :"
+#   palace   : /data/.mempalace/palace
+```
 
 If a container is restarting, read its output with `docker compose logs jwt-proxy` or
 `docker compose logs mempalace`.
@@ -601,7 +623,15 @@ docker compose restart jwt-proxy
 
 The Pangolin health check takes the target out of service for about a minute while it restarts.
 
-**Update the images.**
+**Update the images.** Back up first (below), and note the palace's drawer count and replica id
+so you can compare them afterwards:
+
+```bash
+docker compose exec mempalace mempalace --palace /data/.mempalace/palace status | grep drawers | head -1
+cat data/mempalace/palace/replica.json
+```
+
+Then update:
 
 ```bash
 docker compose pull
@@ -609,8 +639,28 @@ docker compose build --pull jwt-proxy
 docker compose up -d
 ```
 
-**Back up.** The `data/` folder holds every memory. Nothing else in the folder is irreplaceable,
-though losing `.env` means editing the token back into place on both sides.
+**Check it worked.** The startup log still shows `palace   : /data/.mempalace/palace`, the drawer
+count is the same or higher, and `replica.json` shows the same `replica_id`. If the count has
+dropped or the replica id has changed, the hub has started a new, empty palace. Stop it with
+`docker compose stop mempalace`, put back any of the three settings from stage 6 that are missing
+from the compose file, and run `docker compose up -d`. Your old palace is still in `data/`.
+
+Avoid `docker compose down -v`. It deletes the stack's volumes along with the containers.
+
+**Back up.** The `data/` folder holds every memory: the palace in `data/mempalace`, the vectors in
+`data/qdrant`. Stop the stack first so the databases are closed, copy the whole folder, then
+start it again:
+
+```bash
+docker compose stop
+cp -a data "data-backup-$(date +%Y%m%d)"
+docker compose start
+```
+
+Copy each `.sqlite3` file together with its `-wal` and `-shm` files. Recent changes live in the
+`-wal` file until SQLite folds them in, so a copy without it is missing data. `cp -a` of the
+whole folder keeps them together. Nothing else in the project folder is irreplaceable, though
+losing `.env` means editing the token back into place on both sides.
 
 ## Reading the logs
 
@@ -638,6 +688,7 @@ and `CLIENT_AUTHORIZATION` on each later login.
 | Claude Code works, Claude Desktop or claude.ai does not | A geo, IP or WAF rule on the Pocket ID host is blocking Anthropic's servers. See the open paths in stage 1 |
 | `/health` returns 200 but `/mcp` returns a Pangolin error | The traffic target and the health-check target point at different addresses. Update both |
 | The client connects, then fails on every tool call | The hub's token and the proxy's token differ. Both read the same `.env`, so confirm `env_file` is present on both services |
+| After an image update the hub is empty, or memories filed before the update are missing | The hub started on a different palace path. Check that the startup log shows `palace   : /data/.mempalace/palace` and that the compose file still has `--palace`, `MEMPALACE_CONFIG_DIR` and the `/data` mount from stage 6. The old palace is untouched in `data/` |
 | Everything worked, then stopped after a restart | Check `docker compose ps` for a container that failed to come back, and read its logs |
 
 ## References
