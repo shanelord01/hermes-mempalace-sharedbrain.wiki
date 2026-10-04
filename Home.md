@@ -9,3 +9,7 @@ hub is covered here:
   OAuth 2.1 authorization server (Client ID Metadata Documents, no client registration) and a
   [caddy-jwt](https://github.com/ggicci/caddy-jwt) container verifying tokens in front of the
   hub. Covers Claude Code, Claude Desktop, the mobile apps and claude.ai.
+
+## Claude Code plugin
+
+[claude-mempalace-sharedbrain](https://github.com/shanelord01/claude-mempalace-sharedbrain) installs the same shared-brain protocol into Claude Code: a SessionStart hook that checks the palace and the task inbox before the first prompt, a checkpoint reminder, and a pre-compaction snapshot. Its docs carry a copy of the hub guide above.
